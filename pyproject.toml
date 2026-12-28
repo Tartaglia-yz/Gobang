@@ -5,7 +5,7 @@ description = "A Pygame gomoku game with an external model opponent"
 requires-python = ">=3.11,<3.12"
 dependencies = [
     "pygame==2.6.1",
-    "requests==2.32.3",
+    "langchain-openai>=0.3.21,<1.0",
 ]
 
 [tool.uv]

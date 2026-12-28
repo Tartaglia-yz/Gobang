@@ -1,16 +1,13 @@
 import pygame
 import sys
-import requests
-import re
 
 from tkinter import messagebox, Tk
-from config import MODEL_URL, AUTHORIZATION
+from ai_move import BOARD_SIZE, ModelMoveError, get_best_move_from_model
 
 # 初始化Pygame
 pygame.init()
 
 # 常量定义
-BOARD_SIZE = 15
 CELL_SIZE = 40
 MARGIN = 20
 WINDOW_SIZE = (BOARD_SIZE-1) * CELL_SIZE + MARGIN * 2
@@ -101,93 +98,31 @@ def check_win(board):
 
     return -1
 
-def get_best_move_from_model(board):
-    # print(board)  # 打印当前棋盘状态
-    url = MODEL_URL
-    messages = [
-        {
-            "role": "user",
-            "content": f"现在正在进行一场五子棋游戏，棋盘为以索引0开始的二维数组，这是当前棋盘状态：{board}。数组值0表示空位，1表示玩家的棋子，2表示你的棋子。请给出接下来的最佳下棋位置，并确保该位置是空位。最后只给出棋子索引位置，不要任何其它文字内容。"
-        }
-    ]
-    
-    max_attempts = 10  # 最大循环次数
-    attempts = 0
-
-    while attempts < max_attempts:  # 限制循环次数
-        attempts += 1
-        payload = {
-            "model": "Qwen/Qwen2.5-7B-Instruct",
-            "stream": False,
-            "max_tokens": 50,
-            "temperature": 0.1,
-            "top_p": 0.7,
-            "top_k": 50,
-            "frequency_penalty": 0.5,
-            "n": 1,
-            "prompt": "你是一位五子棋的下棋高手，明白所有五子棋的规则，你知道如何封堵棋路来阻止玩家获胜，并且也知道如何在下一步中获胜。现在你需要判断当前棋盘状态，然后给出接下来的最佳下棋位置。",
-            "messages": messages
-        }
-        headers = {
-            "Authorization": AUTHORIZATION,
-            "Content-Type": "application/json"
-        }
-
-        response = requests.request("POST", url, json=payload, headers=headers)
-        response_data = response.json()
-        best_move = response_data["choices"][0]["message"]["content"]
-        print(f"messages: {messages}")
-        print(f"模型返回: {best_move}")
-        
-        try:
-            # 提取文字中的坐标位置
-            match = re.search(r'(\d+),\s*(\d+)', best_move)
-            if match:
-                x, y = map(int, match.groups())
-                if 0 <= x < BOARD_SIZE and 0 <= y < BOARD_SIZE:
-                    if board[y][x] == 0:  # 检查模型返回的位置是否为空
-                        return x, y
-                    else:
-                        print(f"模型返回的位置 [{x}, {y}] 已经有棋子，重新请求位置...")
-                        messages.append({
-                            "role": "user",
-                            "content": f"你刚刚下棋的位置是[{x}, {y}]，该位置已经有棋子了，请重新判断最佳下棋位置来阻止玩家获胜，然后只给出棋子的索引位置。"
-                        })
-                else:
-                    print(f"模型返回的位置 [{x}, {y}] 超出棋盘范围，重新请求位置...")
-                    messages.append({
-                        "role": "user",
-                        "content": f"你刚刚下棋的位置是[{x}, {y}]，该位置超出了棋盘范围，请重新判断最佳下棋位置来阻止玩家获胜，然后只给出棋子的索引位置。"
-                    })
-            else:
-                print("无法解析模型返回的坐标，重新请求位置...")
-                messages.append({
-                    "role": "user",
-                    "content": "无法解析你刚刚返回的坐标，请重新判断最佳下棋位置，然后只给出棋子的索引位置。"
-                })
-        except (ValueError, IndexError) as e:
-            print(f"解析模型返回时发生错误: {e}，重新请求位置...")
-            messages.append({
-                "role": "user",
-                "content": "解析你刚刚返回的答案时发生错误，请重新判断最佳下棋位置，然后只给出棋子的索引位置。"
-            })
-
-    # 如果超过最大尝试次数，抛出异常
-    raise ValueError("模型未能在最大尝试次数内返回有效的下棋位置")
-
-
 def computer_move():
-    try:
-        x, y = get_best_move_from_model(board)
-        if board[y][x] == 0:
-            print(f"电脑下棋位置: [{x}, {y}]")  # 电脑下棋位置
-            board[y][x] = 2  # 电脑下棋，设置为2
-            draw_board()  # 添加绘制棋盘的调用
-            pygame.display.flip()  # 刷新显示
-            if check_win(board) == 2:
-                show_message("电脑胜利!")
-    except ValueError as e:
-        print(f"模型返回错误: {e}")
+    while True:
+        try:
+            x, y = get_best_move_from_model(board)
+            break
+        except ModelMoveError as e:
+            root = Tk()
+            root.withdraw()
+            try:
+                retry = messagebox.askretrycancel("模型落子失败", str(e), parent=root)
+            finally:
+                root.destroy()
+            if not retry:
+                pygame.quit()
+                sys.exit()
+
+    print(f"电脑下棋位置: [{x}, {y}]")
+    board[y][x] = 2
+    draw_board()
+    pygame.display.flip()
+    result = check_win(board)
+    if result == 2:
+        show_message("电脑胜利!")
+    elif result == 0:
+        show_message("平局!")
 
 # 游戏主循环
 while True:
@@ -210,8 +145,11 @@ while True:
                     board[selected_y][selected_x] = 1  # 玩家下棋，设置为1
                     draw_board()
                     pygame.display.flip()
-                    if check_win(board) == 1:
+                    result = check_win(board)
+                    if result == 1:
                         show_message("玩家胜利!")
+                    elif result == 0:
+                        show_message("平局!")
                     player_turn = False  # 切换到电脑回合
 
     if not player_turn:
