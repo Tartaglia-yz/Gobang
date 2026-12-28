@@ -16,7 +16,6 @@ WHITE = (255, 255, 255)
 BLACK = (0, 0, 0)
 GRAY = (200, 200, 200)
 RED = (255, 0, 0)
-FPS = 60
 
 # 初始化窗口
 screen = pygame.display.set_mode((WINDOW_SIZE, WINDOW_SIZE))
@@ -103,7 +102,6 @@ def computer_move():
         finish_game(result)
 
 # 游戏主循环
-clock = pygame.time.Clock()
 while True:
     for event in pygame.event.get():
         if event.type == pygame.QUIT:
@@ -137,4 +135,3 @@ while True:
 
     draw_board()
     pygame.display.flip()
-    clock.tick(FPS)
