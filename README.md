@@ -4,18 +4,20 @@
 
 ## 运行环境
 
-- Python 3.8.20
+- Python 3.11（通过 uv 管理）
 - Pygame 2.6.1
 - Requests 2.32.3
 - Tkinter
 
 ## 安装依赖
 
-在运行游戏之前，请确保安装了所需的依赖库。可以使用以下命令安装：
-
 ```bash
-pip install pygame requests
+uv sync
 ```
+
+该命令使用 Python 3.11 创建 `.venv`，并根据 `uv.lock` 安装依赖；如有需要，uv 会下载 Python。
+项目依赖由 `pyproject.toml` 管理，`requirements.txt` 保留给使用 pip 的环境。
+Tkinter 随 Python 安装提供，请确保所用 Python 支持 Tkinter。
 
 ## 文件说明
 
@@ -29,7 +31,7 @@ pip install pygame requests
 在终端中运行以下命令启动游戏：
 
 ```bash
-python gomoku.py
+uv run gomoku.py
 ```
 
 ## 游戏玩法
