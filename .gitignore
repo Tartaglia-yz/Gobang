@@ -2,6 +2,7 @@ config.py
 .vscode/
 .DS_Store
 .venv/
+test/
 
 __pycache__/    # Python cache
 *.pyc

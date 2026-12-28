@@ -10,7 +10,8 @@ from openai import OpenAIError
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError, model_validator
 
 BOARD_SIZE = 15
-MAX_ATTEMPTS = 10
+MAX_ATTEMPTS = 3
+MAX_OUTPUT_TOKENS = 1024
 
 Cell = Annotated[int, Field(strict=True, ge=0, le=1)]
 Row = Annotated[list[Cell], Field(min_length=BOARD_SIZE, max_length=BOARD_SIZE)]
@@ -85,7 +86,7 @@ def create_model(base_url: str, api_key: str, model_name: str):
         api_key=SecretStr(api_key),
         base_url=base_url,
         temperature=0.1,
-        extra_body={"max_tokens": 1024},
+        extra_body={"max_tokens": MAX_OUTPUT_TOKENS},
         timeout=60,
         max_retries=0,
     ).with_structured_output(MoveMatrix, method="json_mode")
