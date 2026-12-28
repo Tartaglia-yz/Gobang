@@ -1,8 +1,9 @@
 import pygame
 import sys
 
-from tkinter import messagebox, Tk
-from ai_move import BOARD_SIZE, ModelMoveError, get_best_move_from_model
+from ai_move import BOARD_SIZE
+from game_over import show_game_over
+from model_move_ui import request_move_with_retry
 
 # 初始化Pygame
 pygame.init()
@@ -38,22 +39,8 @@ def draw_board():
                 pygame.draw.circle(screen, GRAY, (MARGIN + x * CELL_SIZE, MARGIN + y * CELL_SIZE), CELL_SIZE // 2 - 2)
     pygame.draw.rect(screen, GRAY, (MARGIN + selected_x * CELL_SIZE - CELL_SIZE // 2, MARGIN + selected_y * CELL_SIZE - CELL_SIZE // 2, CELL_SIZE, CELL_SIZE), 2)
 
-# def show_message(message):
-#     pygame.quit()  # 先退出 Pygame
-#     root = Tk()
-#     root.withdraw()  # 隐藏主窗口
-#     messagebox.showinfo("游戏结束", message)
-#     root.destroy()  # 销毁主窗口
-#     sys.exit()
-
-def show_message(message):
-    font = pygame.font.Font(None, 36)
-    text = font.render(message, True, (255, 0, 0))
-    text_rect = text.get_rect(center=(WINDOW_SIZE // 2, WINDOW_SIZE // 2))
-    screen.fill(WHITE)
-    screen.blit(text, text_rect)
-    pygame.display.flip()
-    pygame.time.wait(5000)  # 显示 3 秒后退出
+def finish_game(result):
+    show_game_over(screen, result)
     pygame.quit()
     sys.exit()
 
@@ -99,30 +86,20 @@ def check_win(board):
     return -1
 
 def computer_move():
-    while True:
-        try:
-            x, y = get_best_move_from_model(board)
-            break
-        except ModelMoveError as e:
-            root = Tk()
-            root.withdraw()
-            try:
-                retry = messagebox.askretrycancel("模型落子失败", str(e), parent=root)
-            finally:
-                root.destroy()
-            if not retry:
-                pygame.quit()
-                sys.exit()
+    move = request_move_with_retry(screen, board)
+    if move is None:
+        pygame.quit()
+        sys.exit()
+    x, y = move
 
-    print(f"电脑下棋位置: [{x}, {y}]")
     board[y][x] = 2
     draw_board()
     pygame.display.flip()
     result = check_win(board)
     if result == 2:
-        show_message("电脑胜利!")
+        finish_game(result)
     elif result == 0:
-        show_message("平局!")
+        finish_game(result)
 
 # 游戏主循环
 while True:
@@ -147,9 +124,9 @@ while True:
                     pygame.display.flip()
                     result = check_win(board)
                     if result == 1:
-                        show_message("玩家胜利!")
+                        finish_game(result)
                     elif result == 0:
-                        show_message("平局!")
+                        finish_game(result)
                     player_turn = False  # 切换到电脑回合
 
     if not player_turn:
