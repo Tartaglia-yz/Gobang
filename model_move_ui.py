@@ -1,5 +1,7 @@
 import logging
 import time
+from concurrent.futures import Future
+from threading import Thread
 
 import pygame
 
@@ -68,15 +70,39 @@ def request_move_with_retry(
 ) -> tuple[int, int] | None:
     elapsed = 0.0
     while True:
-        start = time.perf_counter()
-        try:
-            x, y = get_best_move_from_model(board)
-        except ModelMoveError as exc:
-            elapsed += time.perf_counter() - start
-            logger.error("模型落子失败：%s", exc)
+        future: Future[tuple[tuple[int, int] | ModelMoveError, float]] = Future()
+        board_snapshot = [row.copy() for row in board]
+
+        def request() -> None:
+            start = time.perf_counter()
+            try:
+                result: tuple[int, int] | ModelMoveError
+                try:
+                    result = get_best_move_from_model(board_snapshot)
+                except ModelMoveError as exc:
+                    result = exc
+                future.set_result((result, time.perf_counter() - start))
+            except BaseException as exc:
+                future.set_exception(exc)
+
+        Thread(target=request, daemon=True).start()
+        clock = pygame.time.Clock()
+        while True:
+            for event in pygame.event.get():
+                if event.type == pygame.QUIT:
+                    return None
+            if future.done():
+                break
+            pygame.display.flip()
+            clock.tick(60)
+
+        result, duration = future.result()
+        elapsed += duration
+        if isinstance(result, ModelMoveError):
+            logger.error("模型落子失败：%s", result)
             if not ask_retry(screen):
                 return None
         else:
-            elapsed += time.perf_counter() - start
+            x, y = result
             print(f"电脑下棋位置: [{x}, {y}]，耗时: {elapsed:.2f} 秒")
             return x, y
