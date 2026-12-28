@@ -7,18 +7,26 @@ from langchain_core.exceptions import OutputParserException
 from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_openai import ChatOpenAI
 from openai import OpenAIError
-from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError, model_validator
 
 BOARD_SIZE = 15
 MAX_ATTEMPTS = 3
-MAX_OUTPUT_TOKENS = 128
+MAX_OUTPUT_TOKENS = 1024
+
+Cell = Annotated[int, Field(strict=True, ge=0, le=1)]
+Row = Annotated[list[Cell], Field(min_length=BOARD_SIZE, max_length=BOARD_SIZE)]
 
 
-class MoveCoordinates(BaseModel):
+class MoveMatrix(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    x: Annotated[int, Field(strict=True, ge=0, lt=BOARD_SIZE)]
-    y: Annotated[int, Field(strict=True, ge=0, lt=BOARD_SIZE)]
+    matrix: list[Row] = Field(min_length=BOARD_SIZE, max_length=BOARD_SIZE)
+
+    @model_validator(mode="after")
+    def check_single_move(self):
+        if sum(sum(row) for row in self.matrix) != 1:
+            raise ValueError("落子矩阵必须恰好包含一个 1")
+        return self
 
 
 class ModelMoveError(Exception):
@@ -78,10 +86,10 @@ def create_model(base_url: str, api_key: str, model_name: str):
         api_key=SecretStr(api_key),
         base_url=base_url,
         temperature=0.1,
-        max_completion_tokens=MAX_OUTPUT_TOKENS,
+        extra_body={"max_tokens": MAX_OUTPUT_TOKENS},
         timeout=60,
         max_retries=0,
-    ).with_structured_output(MoveCoordinates, method="json_mode")
+    ).with_structured_output(MoveMatrix, method="json_mode")
 
 
 def get_best_move_from_model(board: list[list[int]]) -> tuple[int, int]:
@@ -91,8 +99,10 @@ def get_best_move_from_model(board: list[list[int]]) -> tuple[int, int]:
         SystemMessage(content=(
             "你是一位五子棋高手，执棋为 2，玩家执棋为 1，空位为 0。"
             "请分析棋盘，选择可以取胜或阻止对手获胜的空位。"
-            "必须只返回 JSON 对象，格式为 {\"x\": 4, \"y\": 5}。"
-            "x 是列索引，y 是行索引，索引从 0 开始，坐标必须在 0 到 14 之间。"
+            "必须只返回 JSON 对象，格式为 {\"matrix\": [[...], ...]}。"
+            "matrix 必须为 15 行 15 列的二维整数数组，除了选中落子位置为 1，"
+            "其余所有位置均为 0，且 1 必须恰好出现一次。"
+            "矩阵索引为 matrix[行 y][列 x]，从 0 开始。"
         )),
         HumanMessage(content=f"当前棋盘（board[y][x]）：{board}"),
     ]
@@ -101,19 +111,21 @@ def get_best_move_from_model(board: list[list[int]]) -> tuple[int, int]:
     for _ in range(MAX_ATTEMPTS):
         try:
             move = model.invoke(messages)
-            if not isinstance(move, MoveCoordinates):
-                raise ValueError("模型未返回有效坐标")
-            x, y = move.x, move.y
-            if board[y][x] != 0:
-                raise ValueError(f"位置 [{x}, {y}] 已有棋子")
-            return x, y
+            if not isinstance(move, MoveMatrix):
+                raise ValueError("模型未返回落子矩阵")
+            for y, row in enumerate(move.matrix):
+                for x, cell in enumerate(row):
+                    if cell == 1:
+                        if board[y][x] != 0:
+                            raise ValueError(f"位置 [{x}, {y}] 已有棋子")
+                        return x, y
         except (OutputParserException, ValidationError, ValueError) as exc:
             last_error = str(exc)[:400]
             messages.append(HumanMessage(content=(
-                f"上次输出无效：{last_error}。请重新输出符合要求的 JSON 坐标，"
-                "并确保坐标对应的位置在当前棋盘上为空。"
+                f"上次输出无效：{last_error}。请重新输出符合要求的 JSON 落子矩阵，"
+                "并确保标记的位置在当前棋盘上为空。"
             )))
         except OpenAIError as exc:
             raise ModelMoveError(f"模型 API 请求失败：{exc}") from exc
 
-    raise ModelMoveError(f"模型连续 {MAX_ATTEMPTS} 次未返回有效的落子坐标：{last_error}")
+    raise ModelMoveError(f"模型连续 {MAX_ATTEMPTS} 次未返回有效的落子矩阵：{last_error}")
